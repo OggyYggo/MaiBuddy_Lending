@@ -1,4 +1,10 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# MaiBuddy Lending
+
+MaiBuddy Lending is a lending workflow application for borrower intake and staff loan servicing.
+
+See [Project Overview](PROJECT_OVERVIEW.md) for the system map, technology, and end-to-end process. For detailed borrower and staff workflows, see [Overall Processes](docs/OVERALL_PROCESSES.md).
+
+## Local development
 
 ## Getting Started
 

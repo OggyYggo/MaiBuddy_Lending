@@ -302,6 +302,11 @@ export interface Database {
           interest_paid: number
           status: 'pending' | 'paid' | 'partial' | 'overdue'
           created_at: string
+          version_id: string | null
+          planned_principal: number | null
+          planned_interest: number | null
+          planned_total: number | null
+          planned_due_date: string | null
         }
         Insert: {
           id?: string
@@ -314,6 +319,11 @@ export interface Database {
           interest_paid?: number
           status?: 'pending' | 'paid' | 'partial' | 'overdue'
           created_at?: string
+          version_id?: string | null
+          planned_principal?: number | null
+          planned_interest?: number | null
+          planned_total?: number | null
+          planned_due_date?: string | null
         }
         Update: {
           id?: string
@@ -326,38 +336,79 @@ export interface Database {
           interest_paid?: number
           status?: 'pending' | 'paid' | 'partial' | 'overdue'
           created_at?: string
+          version_id?: string | null
+          planned_principal?: number | null
+          planned_interest?: number | null
+          planned_total?: number | null
+          planned_due_date?: string | null
         }
       }
-      ledger_entries: {
+      schedule_versions: {
         Row: {
           id: string
           loan_id: string
-          type: 'disbursement' | 'interest' | 'principal' | 'penalty' | 'fee' | 'adjustment'
-          amount: number
-          balance_after: number
-          payment_id: string | null
+          version_no: number
+          trigger_type: 'original' | 'payment' | 'reversal' | 'backdated_payment' | 'extension' | 'restructure' | 'settings_change'
+          trigger_ref: string | null
+          mode: 'A_keep_term' | 'B_extend' | null
+          reason: string | null
+          principal_outstanding: number
+          interest_outstanding: number
+          penalty_outstanding: number
+          is_current: boolean
           created_by: string | null
           created_at: string
         }
         Insert: {
           id?: string
           loan_id: string
-          type: 'disbursement' | 'interest' | 'principal' | 'penalty' | 'fee' | 'adjustment'
+          version_no: number
+          trigger_type: 'original' | 'payment' | 'reversal' | 'backdated_payment' | 'extension' | 'restructure' | 'settings_change'
+          trigger_ref?: string | null
+          mode?: 'A_keep_term' | 'B_extend' | null
+          reason?: string | null
+          principal_outstanding?: number
+          interest_outstanding?: number
+          penalty_outstanding?: number
+          is_current?: boolean
+          created_by?: string | null
+          created_at?: string
+        }
+        Update: { is_current?: boolean }
+      }
+      ledger_entries: {
+        Row: {
+          id: string
+          loan_id: string
+          type: 'disbursement' | 'interest' | 'principal' | 'penalty' | 'fee' | 'adjustment' | 'interest_charge' | 'penalty_charge' | 'penalty_waiver' | 'payment_penalty' | 'payment_interest' | 'payment_principal' | 'reversal'
+          amount: number
+          balance_after: number
+          payment_id: string | null
+          created_by: string | null
+          created_at: string
+          reversal_of: string | null
+        }
+        Insert: {
+          id?: string
+          loan_id: string
+          type: 'disbursement' | 'interest' | 'principal' | 'penalty' | 'fee' | 'adjustment' | 'interest_charge' | 'penalty_charge' | 'penalty_waiver' | 'payment_penalty' | 'payment_interest' | 'payment_principal' | 'reversal'
           amount: number
           balance_after: number
           payment_id?: string | null
           created_by?: string | null
           created_at?: string
+          reversal_of?: string | null
         }
         Update: {
           id?: string
           loan_id?: string
-          type?: 'disbursement' | 'interest' | 'principal' | 'penalty' | 'fee' | 'adjustment'
+          type?: 'disbursement' | 'interest' | 'principal' | 'penalty' | 'fee' | 'adjustment' | 'interest_charge' | 'penalty_charge' | 'penalty_waiver' | 'payment_penalty' | 'payment_interest' | 'payment_principal' | 'reversal'
           amount?: number
           balance_after?: number
           payment_id?: string | null
           created_by?: string | null
           created_at?: string
+          reversal_of?: string | null
         }
       }
       payments: {
@@ -371,10 +422,13 @@ export interface Database {
           method: 'cash' | 'bank' | 'e_wallet' | 'check'
           reference: string | null
           proof_file: string | null
-          status: 'pending' | 'confirmed' | 'rejected'
+          status: 'pending' | 'confirmed' | 'rejected' | 'reversed'
           received_at: string
           recorded_by: string | null
           created_at: string
+          allocation_override_reason: string | null
+          minimum_approved_by: string | null
+          minimum_approval_reason: string | null
         }
         Insert: {
           id?: string
@@ -386,10 +440,13 @@ export interface Database {
           method: 'cash' | 'bank' | 'e_wallet' | 'check'
           reference?: string | null
           proof_file?: string | null
-          status?: 'pending' | 'confirmed' | 'rejected'
+          status?: 'pending' | 'confirmed' | 'rejected' | 'reversed'
           received_at: string
           recorded_by?: string | null
           created_at?: string
+          allocation_override_reason?: string | null
+          minimum_approved_by?: string | null
+          minimum_approval_reason?: string | null
         }
         Update: {
           id?: string
@@ -401,10 +458,13 @@ export interface Database {
           method?: 'cash' | 'bank' | 'e_wallet' | 'check'
           reference?: string | null
           proof_file?: string | null
-          status?: 'pending' | 'confirmed' | 'rejected'
+          status?: 'pending' | 'confirmed' | 'rejected' | 'reversed'
           received_at?: string
           recorded_by?: string | null
           created_at?: string
+          allocation_override_reason?: string | null
+          minimum_approved_by?: string | null
+          minimum_approval_reason?: string | null
         }
       }
       penalties_fees: {
@@ -465,6 +525,71 @@ export interface Database {
           created_at?: string
         }
       }
+      loan_events: {
+        Row: {
+          id: string
+          loan_id: string
+          event_type: 'partial_payment' | 'missed_payment' | 'extension' | 'restructure' | 'penalty_waiver' | 'write_off'
+          reason: string
+          details: Json | null
+          requested_by: string
+          approved_by: string | null
+          created_at: string
+        }
+        Insert: {
+          id?: string
+          loan_id: string
+          event_type: 'partial_payment' | 'missed_payment' | 'extension' | 'restructure' | 'penalty_waiver' | 'write_off'
+          reason: string
+          details?: Json | null
+          requested_by: string
+          approved_by?: string | null
+          created_at?: string
+        }
+        Update: Partial<Database['public']['Tables']['loan_events']['Insert']>
+      }
+      payment_schedule_allocations: {
+        Row: {
+          id: string
+          payment_id: string
+          schedule_item_id: string | null
+          penalty_amount: number
+          interest_amount: number
+          principal_amount: number
+          created_at: string
+        }
+        Insert: {
+          id?: string
+          payment_id: string
+          schedule_item_id?: string | null
+          penalty_amount?: number
+          interest_amount?: number
+          principal_amount?: number
+          created_at?: string
+        }
+        Update: Partial<Database['public']['Tables']['payment_schedule_allocations']['Insert']>
+      }
+      loan_period_charges: {
+        Row: {
+          id: string
+          loan_id: string
+          period_date: string
+          charge_type: 'interest_charge' | 'penalty_charge'
+          amount: number
+          schedule_item_id: string | null
+          created_at: string
+        }
+        Insert: {
+          id?: string
+          loan_id: string
+          period_date: string
+          charge_type: 'interest_charge' | 'penalty_charge'
+          amount: number
+          schedule_item_id?: string | null
+          created_at?: string
+        }
+        Update: Partial<Database['public']['Tables']['loan_period_charges']['Insert']>
+      }
     }
     Functions: {
       archive_borrower_records: {
@@ -480,6 +605,14 @@ export interface Database {
         Returns: undefined
       }
       restore_application_record: {
+        Args: { p_application_id: string }
+        Returns: undefined
+      }
+      permanently_delete_archived_borrower: {
+        Args: { p_borrower_id: string }
+        Returns: undefined
+      }
+      permanently_delete_archived_application: {
         Args: { p_application_id: string }
         Returns: undefined
       }
@@ -529,12 +662,40 @@ export interface Database {
         }
         Returns: undefined
       }
+      regenerate_schedule: {
+        Args: {
+          p_loan_id: string
+          p_as_of: string
+          p_mode?: 'A_keep_term' | 'B_extend'
+          p_reason?: string
+          p_actor?: string
+          p_trigger_ref?: string | null
+          p_trigger_type?: 'payment' | 'reversal' | 'backdated_payment' | 'extension' | 'restructure' | 'settings_change'
+        }
+        Returns: string
+      }
       record_loan_disbursement: {
         Args: { p_loan_id: string; p_disbursed_at: string }
         Returns: undefined
       }
+      reverse_payment: {
+        Args: { p_payment_id: string; p_reason: string }
+        Returns: undefined
+      }
+      approve_payment_minimum_exception: {
+        Args: { p_payment_id: string; p_reason: string }
+        Returns: undefined
+      }
+      post_due_loan_charges: {
+        Args: { p_as_of?: string }
+        Returns: number
+      }
     }
     Views: {
+      loan_principal_balances: {
+        Row: { loan_id: string; principal_outstanding: number }
+        Relationships: []
+      }
       v_active_loans: { Row: { count: number }; Relationships: [] }
       v_outstanding_principal: { Row: { total: number }; Relationships: [] }
       v_overdue_loans: { Row: { count: number; total_amount: number }; Relationships: [] }
@@ -561,6 +722,26 @@ export interface Database {
           due_date: string
           total_due: number
           amount_paid: number
+        }
+        Relationships: []
+      }
+      loan_current_due: {
+        Row: {
+          loan_id: string
+          version_id: string
+          schedule_item_id: string
+          installment_no: number
+          due_date: string
+          planned_principal: number | null
+          planned_interest: number | null
+          planned_total: number | null
+          principal_outstanding: number
+          interest_arrears: number
+          current_interest: number
+          penalty_outstanding: number
+          total_due_now: number
+          amount_paid: number
+          status: string
         }
         Relationships: []
       }

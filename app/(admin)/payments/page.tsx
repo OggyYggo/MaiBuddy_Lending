@@ -50,10 +50,11 @@ export default function PaymentsPage() {
   const [formData, setFormData] = useState({
     loan_id: '',
     amount: '',
-    payment_type: 'principal' as PaymentType,
+    payment_type: 'installment' as PaymentType,
     method: 'cash' as 'cash' | 'bank' | 'e_wallet' | 'check',
     reference: '',
     received_at: new Date().toISOString().split('T')[0],
+    allocation_override_reason: '',
   })
 
   const [loans, setLoans] = useState<any[]>([])
@@ -74,11 +75,20 @@ export default function PaymentsPage() {
     .sort((left, right) => left.due_date.localeCompare(right.due_date) || left.installment_no - right.installment_no)[0]
   const nextScheduleAmounts = nextScheduleItem ? remainingScheduleAmounts(nextScheduleItem) : null
   const enteredAmount = Number(formData.amount)
-  const estimatedInstallmentInterest = formData.payment_type === 'installment' && nextScheduleAmounts
-    ? Math.min(enteredAmount, nextScheduleAmounts.interest)
+  const accruedScheduleInterest = loanSchedule
+    .filter((item) => item.due_date <= formData.received_at)
+    .reduce((sum, item) => sum + Math.max(Number(item.interest_due) - Number(item.interest_paid), 0), 0)
+  const nextInstallmentInterest = loanSchedule
+    .filter((item) => item.due_date > formData.received_at && Number(item.interest_paid) < Number(item.interest_due))
+    .sort((left, right) => left.due_date.localeCompare(right.due_date) || left.installment_no - right.installment_no)[0]
+  const automaticInterestDue = accruedScheduleInterest + (nextInstallmentInterest
+    ? Math.max(Number(nextInstallmentInterest.interest_due) - Number(nextInstallmentInterest.interest_paid), 0)
+    : 0)
+  const estimatedInstallmentInterest = formData.payment_type === 'installment'
+    ? Math.min(enteredAmount, automaticInterestDue)
     : 0
   const estimatedInstallmentPrincipal = formData.payment_type === 'installment' && nextScheduleAmounts
-    ? Math.min(Math.max(enteredAmount - estimatedInstallmentInterest, 0), nextScheduleAmounts.principal)
+    ? Math.min(Math.max(enteredAmount - estimatedInstallmentInterest, 0), Number(selectedLoan?.outstandingBalance || 0))
     : 0
   const projectedPrincipalReduction = formData.payment_type === 'principal'
     ? enteredAmount
@@ -111,10 +121,23 @@ export default function PaymentsPage() {
 
     const fetchLoanSchedule = async () => {
       const scheduleClient = createClient()
+      const { data: version, error: versionError } = await scheduleClient
+        .from('schedule_versions')
+        .select('id')
+        .eq('loan_id', loanId)
+        .eq('is_current', true)
+        .maybeSingle()
+
+      if (cancelled) return
+      if (versionError || !version) {
+        if (versionError) console.error('Error loading current schedule version:', versionError)
+        setScheduleState({ loanId, items: [], error: 'Could not load this loan schedule.' })
+        return
+      }
       const { data, error } = await scheduleClient
         .from('schedule_items')
         .select('*')
-        .eq('loan_id', loanId)
+        .eq('version_id', version.id)
         .order('installment_no', { ascending: true })
 
       if (cancelled) return
@@ -172,26 +195,21 @@ export default function PaymentsPage() {
     } else {
       const activeLoans = data || []
       const loanIds = activeLoans.map((loan) => loan.id)
-      const postedPrincipal = new Map<string, number>()
       let balanceQueryFailed = false
+      const principalBalances = new Map<string, number>()
 
       if (loanIds.length > 0) {
-        const { data: ledgerEntries, error: ledgerError } = await supabase
-          .from('ledger_entries')
-          .select('loan_id, type, amount')
+        const { data: balances, error: balanceError } = await supabase
+          .from('loan_principal_balances')
+          .select('loan_id, principal_outstanding')
           .in('loan_id', loanIds)
 
-        if (ledgerError) {
-          console.error('Error fetching outstanding loan balances:', ledgerError)
+        if (balanceError) {
+          console.error('Error fetching outstanding loan balances:', balanceError)
           balanceQueryFailed = true
         } else {
-          for (const entry of ledgerEntries || []) {
-            if (entry.type === 'principal') {
-              postedPrincipal.set(
-                entry.loan_id,
-                (postedPrincipal.get(entry.loan_id) || 0) + Number(entry.amount),
-              )
-            }
+          for (const balance of balances || []) {
+            principalBalances.set(balance.loan_id, Number(balance.principal_outstanding))
           }
         }
       }
@@ -200,7 +218,7 @@ export default function PaymentsPage() {
         ...loan,
         outstandingBalance: balanceQueryFailed
           ? null
-          : Math.max(Number(loan.principal) - (postedPrincipal.get(loan.id) || 0), 0),
+          : principalBalances.get(loan.id) ?? Number(loan.principal),
       })))
     }
   }
@@ -212,6 +230,10 @@ export default function PaymentsPage() {
       void showSweetAlert('error', 'Invalid payment amount', 'Enter a valid payment amount greater than zero.')
       return
     }
+    if (formData.payment_type !== 'installment' && !formData.allocation_override_reason.trim()) {
+      void showSweetAlert('error', 'Reason required', 'Enter a reason when choosing a manual payment allocation.')
+      return
+    }
     if (formData.payment_type === 'installment') {
       if (scheduleLoading || scheduleError) {
         void showSweetAlert('error', 'Schedule unavailable', 'Load the selected loan schedule before recording an installment payment.')
@@ -220,15 +242,6 @@ export default function PaymentsPage() {
       const installment = nextScheduleItem
       if (!installment) {
         void showSweetAlert('error', 'No unpaid installment', 'This loan has no remaining scheduled installment to apply this payment to.')
-        return
-      }
-      const remaining = remainingScheduleAmounts(installment)
-      if (amount > remaining.total + 0.000001) {
-        void showSweetAlert(
-          'warning',
-          'Payment exceeds installment balance',
-          `The next installment has ${formatCurrency(remaining.total)} remaining. Record any additional principal as a separate principal payment.`,
-        )
         return
       }
     }
@@ -252,6 +265,7 @@ export default function PaymentsPage() {
         method: formData.method,
         reference: formData.reference || null,
         received_at: receivedAt,
+        allocation_override_reason: formData.allocation_override_reason.trim() || null,
       }
       const { data, error } = await supabase
         .from('payments')
@@ -310,6 +324,7 @@ export default function PaymentsPage() {
         loan_id: formData.loan_id,
         amount,
         payment_type: formData.payment_type,
+        allocation_override_reason: formData.allocation_override_reason.trim() || null,
         method: formData.method,
         reference: formData.reference || null,
         received_at: receivedAt,
@@ -327,10 +342,11 @@ export default function PaymentsPage() {
       setFormData({
         loan_id: '',
         amount: '',
-        payment_type: 'principal',
+        payment_type: 'installment',
         method: 'cash',
         reference: '',
         received_at: new Date().toISOString().split('T')[0],
+        allocation_override_reason: '',
       })
       setCurrentPage(1)
       fetchPayments()
@@ -343,10 +359,11 @@ export default function PaymentsPage() {
     setFormData({
       loan_id: payment.loan_id,
       amount: String(payment.amount),
-      payment_type: payment.payment_type || 'principal',
+      payment_type: payment.payment_type || 'installment',
       method: payment.method,
       reference: payment.reference || '',
       received_at: new Date(payment.received_at).toISOString().split('T')[0],
+      allocation_override_reason: payment.allocation_override_reason || '',
     })
     setShowForm(true)
   }
@@ -357,10 +374,11 @@ export default function PaymentsPage() {
     setFormData({
       loan_id: '',
       amount: '',
-      payment_type: 'principal',
+      payment_type: 'installment',
       method: 'cash',
       reference: '',
       received_at: new Date().toISOString().split('T')[0],
+      allocation_override_reason: '',
     })
   }
 
@@ -368,6 +386,7 @@ export default function PaymentsPage() {
     pending: 'bg-yellow-100 text-yellow-800',
     confirmed: 'bg-green-100 text-green-800',
     rejected: 'bg-red-100 text-red-800',
+    reversed: 'bg-slate-100 text-slate-700',
   }
 
   const formatSupabaseError = (error: {
@@ -415,6 +434,60 @@ export default function PaymentsPage() {
   }
 
   const postPendingPayment = async (payment: Payment) => {
+    if (payment.payment_type === 'installment') {
+      const { data: dueRows, error: previewError } = await supabase
+        .from('loan_current_due')
+        .select('due_date, principal_outstanding, interest_arrears, current_interest, penalty_outstanding')
+        .eq('loan_id', payment.loan_id)
+        .order('due_date', { ascending: true })
+
+      if (previewError) {
+        void showSweetAlert('error', 'Payment preview unavailable', previewError.message)
+        return
+      }
+
+      const amount = Number(payment.amount)
+      const receivedDate = payment.received_at.slice(0, 10)
+      const penaltyDue = Number(dueRows?.[0]?.penalty_outstanding || 0)
+      const penaltyAllocation = Math.min(amount, penaltyDue)
+      const afterPenalty = amount - penaltyAllocation
+      const pastDueInterest = (dueRows || [])
+        .filter((row) => row.due_date <= receivedDate)
+        .reduce((sum, row) => sum + Number(row.interest_arrears || 0) + Number(row.current_interest || 0), 0)
+      const nextCurrentInterest = (dueRows || []).find((row) =>
+        row.due_date > receivedDate && Number(row.interest_arrears || 0) + Number(row.current_interest || 0) > 0,
+      )
+      const interestDue = pastDueInterest + Number(nextCurrentInterest?.interest_arrears || 0)
+        + Number(nextCurrentInterest?.current_interest || 0)
+      const interestAllocation = Math.min(afterPenalty, interestDue)
+      const principalOutstanding = Number(
+        (loans.find((loan) => loan.id === payment.loan_id) as any)?.outstandingBalance || 0,
+      )
+      const principalAllocation = Math.min(
+        Math.max(afterPenalty - interestAllocation, 0),
+        principalOutstanding,
+      )
+      const unallocatedAmount = amount - penaltyAllocation - interestAllocation - principalAllocation
+      if (unallocatedAmount > 0.009) {
+        void showSweetAlert(
+          'error',
+          'Payment exceeds the amount owed',
+          `The current total amount owed is ${formatCurrency(penaltyDue + interestDue + principalOutstanding)}. Reduce the payment amount before posting.`,
+        )
+        return
+      }
+      const confirmation = await Swal.fire({
+        icon: 'question',
+        title: 'Post this payment?',
+        html: `Payment ${formatCurrency(amount)} will be applied as:<br />Penalty ${formatCurrency(penaltyAllocation)} · Interest ${formatCurrency(interestAllocation)} · Principal ${formatCurrency(principalAllocation)}<br />Principal outstanding after: ${formatCurrency(Math.max(principalOutstanding - principalAllocation, 0))}<br /><small>The database will recalculate the remaining schedule when the allocation changes the projection.</small>`,
+        showCancelButton: true,
+        confirmButtonText: 'Post payment',
+        cancelButtonText: 'Review later',
+        confirmButtonColor: '#4f46e5',
+      })
+      if (!confirmation.isConfirmed) return
+    }
+
     setActingOnPaymentId(payment.id)
     const { error } = await supabase.rpc('record_payment', {
       p_payment_id: payment.id,
@@ -449,6 +522,66 @@ export default function PaymentsPage() {
     setActingOnPaymentId(null)
   }
 
+  const reverseConfirmedPayment = async (payment: Payment) => {
+    const confirmation = await Swal.fire<string>({
+      icon: 'warning',
+      title: 'Reverse posted payment?',
+      text: 'The payment stays in history and a reversal is added to the ledger.',
+      input: 'textarea',
+      inputLabel: 'Reason for reversal',
+      inputPlaceholder: 'Enter a reason...',
+      inputValidator: (value) => !value?.trim() ? 'A reason is required.' : undefined,
+      showCancelButton: true,
+      confirmButtonText: 'Reverse payment',
+      cancelButtonText: 'Keep payment',
+      confirmButtonColor: '#dc2626',
+    })
+    if (!confirmation.isConfirmed || !confirmation.value?.trim()) return
+
+    setActingOnPaymentId(payment.id)
+    const { error } = await supabase.rpc('reverse_payment', {
+      p_payment_id: payment.id,
+      p_reason: confirmation.value.trim(),
+    })
+    if (error) {
+      void showSweetAlert('error', 'Could not reverse payment', error.message)
+    } else {
+      void showSweetToast('success', 'Payment reversal posted to the ledger')
+      await fetchPayments()
+      await fetchLoans()
+    }
+    setActingOnPaymentId(null)
+  }
+
+  const approveMinimumException = async (payment: Payment) => {
+    const confirmation = await Swal.fire<string>({
+      icon: 'warning',
+      title: 'Approve below-interest payment?',
+      text: 'Approval must be completed by an active admin other than the staff member who recorded this payment.',
+      input: 'textarea',
+      inputLabel: 'Approval reason',
+      inputPlaceholder: 'Enter a reason...',
+      inputValidator: (value) => !value?.trim() ? 'A reason is required.' : undefined,
+      showCancelButton: true,
+      confirmButtonText: 'Approve exception',
+      cancelButtonText: 'Cancel',
+      confirmButtonColor: '#b45309',
+    })
+    if (!confirmation.isConfirmed || !confirmation.value?.trim()) return
+    setActingOnPaymentId(payment.id)
+    const { error } = await supabase.rpc('approve_payment_minimum_exception', {
+      p_payment_id: payment.id,
+      p_reason: confirmation.value.trim(),
+    })
+    if (error) {
+      void showSweetAlert('error', 'Could not approve exception', error.message)
+    } else {
+      void showSweetToast('success', 'Below-interest payment exception approved')
+      await fetchPayments()
+    }
+    setActingOnPaymentId(null)
+  }
+
   return (
     <div>
       <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center mb-6 gap-4">
@@ -466,6 +599,7 @@ export default function PaymentsPage() {
             <option value="pending">Pending</option>
             <option value="confirmed">Confirmed</option>
             <option value="rejected">Rejected</option>
+            <option value="reversed">Reversed</option>
           </select>
           <button
             onClick={() => setShowForm(true)}
@@ -643,25 +777,35 @@ export default function PaymentsPage() {
                   onChange={(e) => setFormData({ ...formData, payment_type: e.target.value as PaymentType })}
                   className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-indigo-500"
                 >
-                  <option value="principal">Principal</option>
-                  <option value="interest">Interest</option>
-                  <option value="penalty">Penalty</option>
-                  <option value="installment">Installment (Principal + Interest)</option>
+                  <option value="principal">Principal override</option>
+                  <option value="interest">Interest override</option>
+                  <option value="penalty">Penalty override</option>
+                  <option value="installment">Automatic allocation</option>
                 </select>
                 {formData.payment_type === 'installment' && (
                   <div className="mt-2 rounded-md bg-indigo-50 p-3 text-xs text-indigo-900">
-                    <p>Applies to the next unpaid installment, interest first and then principal. Any extra principal must be recorded separately.</p>
+                    <p>Automatically applies the payment to penalties and interest due through the received date, oldest first, then principal. Excess principal recalculates the remaining schedule.</p>
                     {nextScheduleAmounts && enteredAmount > 0 && (
                       <p className="mt-1 font-medium">
                         Estimated allocation: interest {formatCurrency(estimatedInstallmentInterest)} · principal {formatCurrency(estimatedInstallmentPrincipal)}
                       </p>
                     )}
-                    {nextScheduleAmounts && (
-                      <p className="mt-1">Maximum for this installment: {formatCurrency(nextScheduleAmounts.total)}</p>
-                    )}
                   </div>
                 )}
               </div>
+
+              {formData.payment_type !== 'installment' && (
+                <div className="sm:col-span-2">
+                  <label className="block text-sm font-medium text-gray-700 mb-1">Reason for manual allocation *</label>
+                  <textarea
+                    required
+                    value={formData.allocation_override_reason}
+                    onChange={(event) => setFormData({ ...formData, allocation_override_reason: event.target.value })}
+                    className="w-full rounded-md border border-gray-300 px-3 py-2 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                    rows={2}
+                  />
+                </div>
+              )}
 
               <div>
                 <label className="block text-sm font-medium text-gray-700 mb-1">
@@ -836,7 +980,27 @@ export default function PaymentsPage() {
                           >
                             {actingOnPaymentId === payment.id ? 'Processing…' : 'Void'}
                           </button>
+                          {payment.payment_type === 'installment' && (
+                            <button
+                              type="button"
+                              disabled={actingOnPaymentId === payment.id}
+                              onClick={() => approveMinimumException(payment)}
+                              className="ml-3 text-amber-700 hover:text-amber-900 disabled:cursor-not-allowed disabled:opacity-50"
+                            >
+                              Approve exception
+                            </button>
+                          )}
                         </>
+                      )}
+                      {payment.status === 'confirmed' && (
+                        <button
+                          type="button"
+                          disabled={actingOnPaymentId === payment.id}
+                          onClick={() => reverseConfirmedPayment(payment)}
+                          className="text-rose-600 hover:text-rose-800 disabled:cursor-not-allowed disabled:opacity-50"
+                        >
+                          Reverse
+                        </button>
                       )}
                     </td>
                   </tr>

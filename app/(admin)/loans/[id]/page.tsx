@@ -9,6 +9,7 @@ type Loan = Database['public']['Tables']['loans']['Row'] & {
   borrowers: Database['public']['Tables']['borrowers']['Row']
 }
 type ScheduleItem = Database['public']['Tables']['schedule_items']['Row']
+type ScheduleVersion = Database['public']['Tables']['schedule_versions']['Row']
 type Payment = Database['public']['Tables']['payments']['Row'] & {
   payment_type?: string | null
 }
@@ -43,11 +44,13 @@ export default function LoanDetailPage() {
   const router = useRouter()
   const [loan, setLoan] = useState<Loan | null>(null)
   const [schedule, setSchedule] = useState<ScheduleItem[]>([])
+  const [originalSchedule, setOriginalSchedule] = useState<ScheduleItem[]>([])
+  const [scheduleVersions, setScheduleVersions] = useState<ScheduleVersion[]>([])
   const [payments, setPayments] = useState<Payment[]>([])
   const [ledger, setLedger] = useState<LedgerEntry[]>([])
   const [loading, setLoading] = useState(true)
   const [canExport, setCanExport] = useState(false)
-  const [activeTab, setActiveTab] = useState<'schedule' | 'payments' | 'ledger'>('schedule')
+  const [activeTab, setActiveTab] = useState<'schedule' | 'schedule_history' | 'payments' | 'ledger'>('schedule')
   const [showDisburse, setShowDisburse] = useState(false)
   const [showPayoff, setShowPayoff] = useState(false)
   const [payoffQuote, setPayoffQuote] = useState<number>(0)
@@ -212,16 +215,48 @@ export default function LoanDetailPage() {
   }
 
   const fetchSchedule = async () => {
+    const { data: versions, error: versionsError } = await supabase
+      .from('schedule_versions')
+      .select('*')
+      .eq('loan_id', params.id)
+      .order('version_no', { ascending: false })
+
+    if (versionsError) {
+      console.error('Error fetching schedule versions:', versionsError)
+      return
+    }
+    const versionRows = versions || []
+    setScheduleVersions(versionRows)
+    const current = versionRows.find((version) => version.is_current)
+    const original = versionRows.find((version) => version.version_no === 1)
+    if (!current) {
+      setSchedule([])
+      setOriginalSchedule([])
+      return
+    }
+
     const { data, error } = await supabase
       .from('schedule_items')
       .select('*')
-      .eq('loan_id', params.id)
+      .eq('version_id', current.id)
       .order('installment_no', { ascending: true })
 
     if (error) {
       console.error('Error fetching schedule:', error)
     } else {
       setSchedule(data || [])
+    }
+
+    if (original && original.id !== current.id) {
+      const { data: originalRows, error: originalError } = await supabase
+        .from('schedule_items')
+        .select('*')
+        .eq('version_id', original.id)
+        .order('installment_no', { ascending: true })
+      if (originalError) console.error('Error fetching original schedule:', originalError)
+      else setOriginalSchedule(originalRows || [])
+    } else {
+      setOriginalSchedule(data || [])
     }
   }
 
@@ -500,6 +535,16 @@ export default function LoanDetailPage() {
                 Schedule
               </button>
               <button
+                onClick={() => setActiveTab('schedule_history')}
+                className={`py-4 px-1 border-b-2 font-medium text-sm ${
+                  activeTab === 'schedule_history'
+                    ? 'border-indigo-500 text-indigo-600'
+                    : 'border-transparent text-gray-500 hover:text-gray-700'
+                }`}
+              >
+                Schedule History
+              </button>
+              <button
                 onClick={() => setActiveTab('payments')}
                 className={`py-4 px-1 border-b-2 font-medium text-sm ${
                   activeTab === 'payments'
@@ -520,7 +565,7 @@ export default function LoanDetailPage() {
                 Ledger
               </button>
             </nav>
-            {canExport && (
+            {canExport && activeTab !== 'schedule_history' && (
               <button
                 type="button"
                 onClick={exportActiveTable}
@@ -535,7 +580,15 @@ export default function LoanDetailPage() {
 
         <div className="p-6">
           {activeTab === 'schedule' && (
-            <div className="overflow-x-auto">
+            <div>
+              {scheduleVersions.length > 1 && scheduleVersions[0] && (
+                <div className="mb-4 rounded-lg border border-indigo-100 bg-indigo-50 px-4 py-3 text-sm text-indigo-900">
+                  Schedule recalculated on {new Date(scheduleVersions[0].created_at).toLocaleDateString()}.
+                  {scheduleVersions[0].reason ? ` Reason: ${scheduleVersions[0].reason}.` : ''}
+                  {' '}{schedule.filter((item) => new Date(`${item.due_date}T00:00:00`) >= new Date()).length} future installments shown.
+                </div>
+              )}
+              <div className="overflow-x-auto">
               <table className="min-w-full divide-y divide-gray-200">
                 <thead className="bg-gray-50">
                   <tr>
@@ -545,41 +598,34 @@ export default function LoanDetailPage() {
                     <th className="px-4 py-2 text-left text-xs font-medium text-gray-500 uppercase">
                       Due Date
                     </th>
-                    <th className="px-4 py-2 text-left text-xs font-medium text-gray-500 uppercase">
-                      Principal Due (Remaining)
-                    </th>
-                    <th className="px-4 py-2 text-left text-xs font-medium text-gray-500 uppercase">
-                      Interest Due (Remaining)
-                    </th>
-                    <th className="px-4 py-2 text-left text-xs font-medium text-gray-500 uppercase">
-                      Total Monthly Due (Remaining)
-                    </th>
+                    <th className="px-4 py-2 text-right text-xs font-medium text-gray-500 uppercase">Original principal</th>
+                    <th className="px-4 py-2 text-right text-xs font-medium text-gray-500 uppercase">Original interest</th>
+                    <th className="px-4 py-2 text-right text-xs font-medium text-gray-500 uppercase">Current principal</th>
+                    <th className="px-4 py-2 text-right text-xs font-medium text-gray-500 uppercase">Current interest</th>
+                    <th className="px-4 py-2 text-right text-xs font-medium text-gray-500 uppercase">Due now</th>
+                    <th className="px-4 py-2 text-right text-xs font-medium text-gray-500 uppercase">Paid</th>
                     <th className="px-4 py-2 text-left text-xs font-medium text-gray-500 uppercase">
                       Status
                     </th>
                   </tr>
                 </thead>
                 <tbody className="bg-white divide-y divide-gray-200">
-                  {schedule.map((item) => (
+                  {schedule.map((item) => {
+                    const original = originalSchedule.find((row) => row.installment_no === item.installment_no)
+                    const currentPrincipal = Math.max(item.principal_due - item.principal_paid, 0)
+                    const currentInterest = Math.max(item.interest_due - item.interest_paid, 0)
+                    return (
                     <tr key={item.id}>
                       <td className="px-4 py-2 text-sm">{item.installment_no}</td>
                       <td className="px-4 py-2 text-sm">
                         {new Date(item.due_date).toLocaleDateString()}
                       </td>
-                      <td className="px-4 py-2 text-sm">
-                        {'\u20B1'}{Math.max(item.principal_due - item.principal_paid, 0).toLocaleString()}
-                      </td>
-                      <td className="px-4 py-2 text-sm">
-                        {'\u20B1'}{Math.max(item.interest_due - item.interest_paid, 0).toLocaleString()}
-                      </td>
-                      <td className="px-4 py-2 text-sm font-medium">
-                        {'\u20B1'}{
-                          (
-                            Math.max(item.principal_due - item.principal_paid, 0) +
-                            Math.max(item.interest_due - item.interest_paid, 0)
-                          ).toLocaleString()
-                        }
-                      </td>
+                      <td className="px-4 py-2 text-right text-sm">₱{Number(original?.planned_principal ?? original?.principal_due ?? 0).toLocaleString('en-PH', { minimumFractionDigits: 2 })}</td>
+                      <td className="px-4 py-2 text-right text-sm">₱{Number(original?.planned_interest ?? original?.interest_due ?? 0).toLocaleString('en-PH', { minimumFractionDigits: 2 })}</td>
+                      <td className="px-4 py-2 text-right text-sm">₱{currentPrincipal.toLocaleString('en-PH', { minimumFractionDigits: 2 })}</td>
+                      <td className="px-4 py-2 text-right text-sm">₱{currentInterest.toLocaleString('en-PH', { minimumFractionDigits: 2 })}</td>
+                      <td className="px-4 py-2 text-right text-sm font-medium">₱{(currentPrincipal + currentInterest).toLocaleString('en-PH', { minimumFractionDigits: 2 })}</td>
+                      <td className="px-4 py-2 text-right text-sm">₱{(item.principal_paid + item.interest_paid).toLocaleString('en-PH', { minimumFractionDigits: 2 })}</td>
                       <td className="px-4 py-2 text-sm">
                         <span
                           className={`px-2 py-1 text-xs rounded-full ${
@@ -595,6 +641,34 @@ export default function LoanDetailPage() {
                           {item.status}
                         </span>
                       </td>
+                    </tr>
+                  )})}
+                </tbody>
+              </table>
+              </div>
+            </div>
+          )}
+
+          {activeTab === 'schedule_history' && (
+            <div className="overflow-x-auto">
+              <table className="min-w-full divide-y divide-gray-200">
+                <thead className="bg-gray-50"><tr>
+                  <th className="px-4 py-2 text-left text-xs font-medium uppercase text-gray-500">Version</th>
+                  <th className="px-4 py-2 text-left text-xs font-medium uppercase text-gray-500">Created</th>
+                  <th className="px-4 py-2 text-left text-xs font-medium uppercase text-gray-500">Trigger / mode</th>
+                  <th className="px-4 py-2 text-right text-xs font-medium uppercase text-gray-500">Principal snapshot</th>
+                  <th className="px-4 py-2 text-left text-xs font-medium uppercase text-gray-500">Reason</th>
+                  <th className="px-4 py-2 text-left text-xs font-medium uppercase text-gray-500">State</th>
+                </tr></thead>
+                <tbody className="divide-y divide-gray-200 bg-white">
+                  {scheduleVersions.map((version) => (
+                    <tr key={version.id}>
+                      <td className="px-4 py-2 text-sm">v{version.version_no}</td>
+                      <td className="px-4 py-2 text-sm">{new Date(version.created_at).toLocaleString()}</td>
+                      <td className="px-4 py-2 text-sm capitalize">{version.trigger_type.replaceAll('_', ' ')}{version.mode ? ` · ${version.mode}` : ''}</td>
+                      <td className="px-4 py-2 text-right text-sm">₱{Number(version.principal_outstanding).toLocaleString('en-PH', { minimumFractionDigits: 2 })}</td>
+                      <td className="px-4 py-2 text-sm">{version.reason || '—'}</td>
+                      <td className="px-4 py-2 text-sm">{version.is_current ? 'Current' : 'Superseded'}</td>
                     </tr>
                   ))}
                 </tbody>

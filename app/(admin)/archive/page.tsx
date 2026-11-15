@@ -102,7 +102,13 @@ export default function ArchivePage() {
     const confirmation = await Swal.fire({
       icon: 'warning',
       title: 'Permanently delete archived borrower?',
-      text: `This permanently removes ${borrower.full_name} and their archived applications. This cannot be undone. Existing loans, financial history, or uploaded documents prevent deletion.`,
+      text: `This permanently removes ${borrower.full_name}, their archived applications, loans, payments, schedules, ledger entries, and collection history. This cannot be undone. Borrowers with uploaded document records must have those documents removed first.`,
+      input: 'text',
+      inputLabel: 'Type the borrower’s full name to confirm',
+      inputPlaceholder: borrower.full_name,
+      inputValidator: (value) => value.trim() === borrower.full_name
+        ? undefined
+        : 'Enter the borrower’s full name exactly as shown.',
       showCancelButton: true,
       confirmButtonText: 'Delete permanently',
       cancelButtonText: 'Cancel',
@@ -119,7 +125,7 @@ export default function ArchivePage() {
     }
 
     await fetchArchivedRecords()
-    void showSweetToast('success', 'Archived borrower permanently deleted')
+    void showSweetToast('success', 'Borrower and linked financial records permanently deleted')
   }
 
   const handlePermanentlyDeleteApplication = async (application: ArchivedApplication) => {
