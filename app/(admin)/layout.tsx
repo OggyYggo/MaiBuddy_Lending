@@ -2,6 +2,7 @@ import { createClient } from '@/utils/supabase/server'
 import { redirect } from 'next/navigation'
 import AdminSidebar from './AdminSidebar'
 import SessionExpiryGuard from './SessionExpiryGuard'
+import NewApplicationsProvider from './NewApplicationsProvider'
 
 export default async function AdminLayout({
   children,
@@ -28,10 +29,13 @@ export default async function AdminLayout({
     redirect('/login?error=account_not_active')
   }
 
+  const { data: initialNewApplicationCount } = await supabase.rpc('new_application_count')
+
   return (
-    <div className="flex h-screen bg-[#f6f8fc] text-slate-800">
-      <SessionExpiryGuard />
-      <AdminSidebar profile={profile} />
+    <NewApplicationsProvider initialCount={initialNewApplicationCount || 0}>
+      <div className="flex h-screen bg-[#f6f8fc] text-slate-800">
+        <SessionExpiryGuard />
+        <AdminSidebar profile={profile} />
 
       {/* Main content */}
       <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
@@ -57,6 +61,7 @@ export default async function AdminLayout({
         {/* Main content area */}
         <main className="min-w-0 flex-1 overflow-y-auto p-4 md:p-7 lg:p-8">{children}</main>
       </div>
-    </div>
+      </div>
+    </NewApplicationsProvider>
   )
 }

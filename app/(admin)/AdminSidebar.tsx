@@ -3,6 +3,7 @@
 import { useState } from 'react'
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
+import { useNewApplicationsCount } from './NewApplicationsProvider'
 import {
   Activity,
   Archive,
@@ -34,6 +35,7 @@ const navigation = [
 export default function AdminSidebar({ profile }: { profile: any }) {
   const [isOpen, setIsOpen] = useState(false)
   const pathname = usePathname()
+  const newApplicationCount = useNewApplicationsCount()
   const items = [
     ...navigation,
     ...(profile.role === 'admin' || profile.role === 'super_admin'
@@ -91,6 +93,14 @@ export default function AdminSidebar({ profile }: { profile: any }) {
                 >
                   <Icon className={`h-[18px] w-[18px] ${isActive ? 'text-indigo-600' : 'text-slate-400'}`} />
                   <span>{label}</span>
+                  {href === '/applications' && newApplicationCount > 0 && (
+                    <span
+                      aria-label={`${newApplicationCount} new applications`}
+                      className="ml-auto rounded-full bg-rose-600 px-2 py-0.5 text-[11px] font-bold leading-4 text-white"
+                    >
+                      {newApplicationCount > 9 ? '9+' : newApplicationCount}
+                    </span>
+                  )}
                   {isActive && <span className="ml-auto h-1.5 w-1.5 rounded-full bg-indigo-600" />}
                 </Link>
               )

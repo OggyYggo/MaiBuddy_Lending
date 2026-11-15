@@ -4,6 +4,7 @@ import { useState, useEffect } from 'react'
 import { useRouter } from 'next/navigation'
 import { createClient } from '@/utils/supabase/client'
 import AdvancedStats from '@/components/ui/advanced-stats'
+import NewApplicationsDashboardCard from '../NewApplicationsDashboardCard'
 import {
   ArrowUpRight,
   Banknote,
@@ -232,6 +233,8 @@ export default function DashboardPage() {
         <h1 className="text-xl font-bold tracking-tight text-slate-800 md:text-2xl">Dashboard</h1>
         <p className="mt-1 text-sm text-slate-500">A quick view of your lending portfolio and collections.</p>
       </div>
+
+      <NewApplicationsDashboardCard />
 
       {loading ? (
         <div className="text-center py-8">Loading...</div>

@@ -78,14 +78,8 @@ export default function PaymentsPage() {
   const accruedScheduleInterest = loanSchedule
     .filter((item) => item.due_date <= formData.received_at)
     .reduce((sum, item) => sum + Math.max(Number(item.interest_due) - Number(item.interest_paid), 0), 0)
-  const nextInstallmentInterest = loanSchedule
-    .filter((item) => item.due_date > formData.received_at && Number(item.interest_paid) < Number(item.interest_due))
-    .sort((left, right) => left.due_date.localeCompare(right.due_date) || left.installment_no - right.installment_no)[0]
-  const automaticInterestDue = accruedScheduleInterest + (nextInstallmentInterest
-    ? Math.max(Number(nextInstallmentInterest.interest_due) - Number(nextInstallmentInterest.interest_paid), 0)
-    : 0)
   const estimatedInstallmentInterest = formData.payment_type === 'installment'
-    ? Math.min(enteredAmount, automaticInterestDue)
+    ? Math.min(enteredAmount, accruedScheduleInterest)
     : 0
   const estimatedInstallmentPrincipal = formData.payment_type === 'installment' && nextScheduleAmounts
     ? Math.min(Math.max(enteredAmount - estimatedInstallmentInterest, 0), Number(selectedLoan?.outstandingBalance || 0))
@@ -439,6 +433,7 @@ export default function PaymentsPage() {
         .from('loan_current_due')
         .select('due_date, principal_outstanding, interest_arrears, current_interest, penalty_outstanding')
         .eq('loan_id', payment.loan_id)
+        .lte('due_date', payment.received_at.slice(0, 10))
         .order('due_date', { ascending: true })
 
       if (previewError) {
@@ -447,18 +442,11 @@ export default function PaymentsPage() {
       }
 
       const amount = Number(payment.amount)
-      const receivedDate = payment.received_at.slice(0, 10)
       const penaltyDue = Number(dueRows?.[0]?.penalty_outstanding || 0)
       const penaltyAllocation = Math.min(amount, penaltyDue)
       const afterPenalty = amount - penaltyAllocation
-      const pastDueInterest = (dueRows || [])
-        .filter((row) => row.due_date <= receivedDate)
-        .reduce((sum, row) => sum + Number(row.interest_arrears || 0) + Number(row.current_interest || 0), 0)
-      const nextCurrentInterest = (dueRows || []).find((row) =>
-        row.due_date > receivedDate && Number(row.interest_arrears || 0) + Number(row.current_interest || 0) > 0,
-      )
-      const interestDue = pastDueInterest + Number(nextCurrentInterest?.interest_arrears || 0)
-        + Number(nextCurrentInterest?.current_interest || 0)
+      const interestDue = (dueRows || []).reduce((sum, row) =>
+        sum + Number(row.interest_arrears || 0) + Number(row.current_interest || 0), 0)
       const interestAllocation = Math.min(afterPenalty, interestDue)
       const principalOutstanding = Number(
         (loans.find((loan) => loan.id === payment.loan_id) as any)?.outstandingBalance || 0,

@@ -198,6 +198,8 @@ export interface Database {
           archived_at: string | null
           archived_by: string | null
           archive_parent_borrower_id: string | null
+          first_viewed_at: string | null
+          first_viewed_by: string | null
         }
         Insert: {
           id?: string
@@ -221,6 +223,8 @@ export interface Database {
           archived_at?: string | null
           archived_by?: string | null
           archive_parent_borrower_id?: string | null
+          first_viewed_at?: string | null
+          first_viewed_by?: string | null
         }
         Update: {
           id?: string
@@ -244,6 +248,8 @@ export interface Database {
           archived_at?: string | null
           archived_by?: string | null
           archive_parent_borrower_id?: string | null
+          first_viewed_at?: string | null
+          first_viewed_by?: string | null
         }
       }
       loans: {
@@ -592,6 +598,14 @@ export interface Database {
       }
     }
     Functions: {
+      new_application_count: {
+        Args: Record<PropertyKey, never>
+        Returns: number
+      }
+      mark_application_viewed: {
+        Args: { p_application_id: string }
+        Returns: undefined
+      }
       archive_borrower_records: {
         Args: { p_borrower_id: string }
         Returns: undefined

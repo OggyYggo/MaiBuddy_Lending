@@ -656,17 +656,6 @@ BEGIN
       JOIN public.payments p ON p.id = a.payment_id
       WHERE p.loan_id = p_loan_id AND p.status = 'confirmed' AND a.schedule_item_id IS NULL
     ), 0), 0) INTO v_interest_due_before;
-    -- Automatic installment payments include interest on the next unpaid
-    -- installment even when the borrower pays before its due date.
-    SELECT v_interest_due_before + COALESCE((
-      SELECT GREATEST(si.interest_due - si.interest_paid, 0)
-      FROM public.schedule_items si
-      WHERE si.version_id = v_current AND si.due_date > p_received_at::date
-        AND si.interest_paid < si.interest_due
-      ORDER BY si.due_date, si.installment_no
-      LIMIT 1
-    ), 0) INTO v_interest_due_before;
-
     SELECT COALESCE(SUM(pf.amount), 0) INTO v_penalty
     FROM public.penalties_fees pf
     WHERE pf.loan_id = p_loan_id AND pf.waived_at IS NULL;
@@ -698,27 +687,6 @@ BEGIN
       INSERT INTO public.payment_schedule_allocations(payment_id, schedule_item_id, interest_amount)
       VALUES(p_payment_id, v_item.id, v_take);
     END LOOP;
-
-    -- After clearing overdue interest, apply payment to the current upcoming
-    -- installment's interest before reducing principal.
-    IF v_remaining > 0 THEN
-      SELECT id, interest_due, interest_paid INTO v_item
-      FROM public.schedule_items
-      WHERE version_id = v_current AND due_date > p_received_at::date
-        AND interest_paid < interest_due
-      ORDER BY due_date, installment_no
-      LIMIT 1 FOR UPDATE;
-      IF FOUND THEN
-        v_take := LEAST(v_remaining, GREATEST(v_item.interest_due - v_item.interest_paid, 0));
-        UPDATE public.schedule_items SET interest_paid = interest_paid + v_take,
-          status = CASE WHEN principal_paid >= principal_due AND interest_paid + v_take >= interest_due
-            THEN 'paid' ELSE 'partial' END WHERE id = v_item.id;
-        v_interest_paid := v_interest_paid + v_take;
-        v_remaining := v_remaining - v_take;
-        INSERT INTO public.payment_schedule_allocations(payment_id, schedule_item_id, interest_amount)
-        VALUES(p_payment_id, v_item.id, v_take);
-      END IF;
-    END IF;
 
     SELECT COALESCE(SUM(lpc.amount), 0) - COALESCE((
       SELECT SUM(a.interest_amount) FROM public.payment_schedule_allocations a

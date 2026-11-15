@@ -47,6 +47,14 @@ export default function ApplicationDetailPage() {
       console.error('Error fetching application:', error)
     } else {
       setApplication(data)
+      if (data.submission_source === 'online' && !data.first_viewed_at) {
+        const { error: viewedError } = await supabase.rpc('mark_application_viewed', {
+          p_application_id: data.id,
+        })
+        if (viewedError) {
+          console.error('Could not mark application as viewed:', viewedError.message)
+        }
+      }
       generateSchedulePreview(data)
       runAutomaticChecks(data)
     }

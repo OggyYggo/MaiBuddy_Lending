@@ -184,6 +184,7 @@ export default function SettingsPage() {
       income_ratio_limit: 'Income Ratio Limit (%)',
       grace_days: 'Grace Days',
       late_payment_penalty_rate: 'Late Payment Penalty Rate (%)',
+      application_attention_limit_hours: 'Online Application Review Alert (hours)',
     }
     return labels[key] || key
   }
@@ -245,7 +246,7 @@ export default function SettingsPage() {
 
               <div className="space-y-4">
                 {settings
-                  .filter((s) => ['monthly_rate', 'min_rate', 'max_rate', 'default_repayment_style', 'grace_days', 'late_payment_penalty_rate'].includes(s.key))
+                  .filter((s) => ['monthly_rate', 'min_rate', 'max_rate', 'default_repayment_style', 'grace_days', 'late_payment_penalty_rate', 'application_attention_limit_hours'].includes(s.key))
                   .map((setting) => (
                     <div key={setting.key}>
                       <label className="block text-sm font-medium text-gray-700 mb-1">

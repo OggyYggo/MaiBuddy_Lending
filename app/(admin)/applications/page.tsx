@@ -7,6 +7,7 @@ import { generateSchedule } from '@/lib/loan/engine'
 import Decimal from 'decimal.js'
 import type { Database } from '@/types/supabase'
 import { Swal, showSweetAlert, showSweetToast } from '@/lib/sweet-alert'
+import { useNewApplicationsCount } from '../NewApplicationsProvider'
 
 type Borrower = Database['public']['Tables']['borrowers']['Row']
 type Application = Database['public']['Tables']['applications']['Row']
@@ -20,6 +21,14 @@ const todayDateInput = () => {
 const dateInputToLocalDate = (value: string) => {
   const [year, month, day] = value.split('-').map(Number)
   return new Date(year, month - 1, day, 12)
+}
+
+function waitingTime(createdAt: string) {
+  const minutes = Math.max(0, Math.floor((Date.now() - new Date(createdAt).getTime()) / 60_000))
+  if (minutes < 60) return `${minutes}m`
+  const hours = Math.floor(minutes / 60)
+  if (hours < 24) return `${hours}h`
+  return `${Math.floor(hours / 24)}d`
 }
 
 export default function ApplicationsPage() {
@@ -38,8 +47,10 @@ export default function ApplicationsPage() {
   const [itemsPerPage] = useState(10)
   const [totalCount, setTotalCount] = useState(0)
   const [isSuperAdmin, setIsSuperAdmin] = useState(false)
+  const [newOnly, setNewOnly] = useState(false)
   const supabase = createClient()
   const router = useRouter()
+  const newApplicationsCount = useNewApplicationsCount()
 
   const [formData, setFormData] = useState({
     borrower_id: '',
@@ -58,7 +69,7 @@ export default function ApplicationsPage() {
   const [schedulePreview, setSchedulePreview] = useState<any[]>([])
 
   useEffect(() => {
-    fetchApplications()
+    setNewOnly(new URLSearchParams(window.location.search).get('filter') === 'new')
     fetchBorrowers()
     fetchSettings()
     supabase.auth.getUser().then(async ({ data: { user } }) => {
@@ -70,7 +81,10 @@ export default function ApplicationsPage() {
 
   useEffect(() => {
     fetchApplications()
-  }, [currentPage])
+    const refreshApplications = () => { void fetchApplications() }
+    window.addEventListener('new-applications-changed', refreshApplications)
+    return () => window.removeEventListener('new-applications-changed', refreshApplications)
+  }, [currentPage, newOnly])
 
   const fetchApplications = async () => {
     setLoading(true)
@@ -78,10 +92,13 @@ export default function ApplicationsPage() {
     const from = (currentPage - 1) * itemsPerPage
     const to = from + itemsPerPage - 1
 
-    const { data, error, count } = await supabase
+    let query = supabase
       .from('applications')
       .select('*, borrowers!applications_borrower_id_fkey(full_name)', { count: 'exact' })
       .is('archived_at', null)
+    if (newOnly) query = query.eq('submission_source', 'online').is('first_viewed_at', null)
+    const { data, error, count } = await query
+      .order('first_viewed_at', { ascending: true, nullsFirst: true })
       .order('created_at', { ascending: false })
       .range(from, to)
 
@@ -408,6 +425,22 @@ export default function ApplicationsPage() {
           <h1 className="text-xl font-bold tracking-tight text-slate-800 md:text-2xl">Applications</h1>
           <p className="mt-1 text-sm text-slate-500">Create and edit applications, then approve them straight to disbursement. Approved applications remain editable while their loan is pending disbursement.</p>
         </div>
+        <div className="flex flex-wrap items-center gap-2">
+        <button
+          type="button"
+          onClick={() => {
+            const nextNewOnly = !newOnly
+            setNewOnly(nextNewOnly)
+            setCurrentPage(1)
+            const url = new URL(window.location.href)
+            if (nextNewOnly) url.searchParams.set('filter', 'new')
+            else url.searchParams.delete('filter')
+            window.history.replaceState({}, '', url)
+          }}
+          className={`rounded-xl border px-4 py-2.5 text-sm font-semibold transition ${newOnly ? 'border-rose-200 bg-rose-50 text-rose-700' : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'}`}
+        >
+          {newOnly ? 'Showing new' : 'New'}{newApplicationsCount > 0 ? ` (${newApplicationsCount})` : ''}
+        </button>
         <button
           onClick={() => {
             setEditingApplicationId(null)
@@ -423,6 +456,7 @@ export default function ApplicationsPage() {
         >
           New Application
         </button>
+        </div>
       </div>
 
       {showForm && (
@@ -666,7 +700,7 @@ export default function ApplicationsPage() {
 
         <div className="overflow-hidden rounded-2xl border border-slate-100 bg-white shadow-sm">
           <div className="overflow-x-auto -mx-4 md:mx-0 px-4 md:px-0">
-            <table className="w-full min-w-[900px] divide-y divide-slate-100">
+            <table className="w-full min-w-[1020px] divide-y divide-slate-100">
               <thead className="bg-slate-50/80">
                 <tr>
                   <th className="px-4 md:px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
@@ -680,6 +714,9 @@ export default function ApplicationsPage() {
                   </th>
                   <th className="px-4 md:px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
                     Borrowed Date
+                  </th>
+                  <th className="px-4 md:px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+                    Waiting
                   </th>
                   <th className="px-4 md:px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider hidden sm:table-cell">
                     Term
@@ -696,11 +733,20 @@ export default function ApplicationsPage() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 bg-white">
-                {applications.map((app) => (
-                  <tr key={app.id} className="transition-colors hover:bg-slate-50/70">
+                {applications.map((app) => {
+                  const isNew = app.submission_source === 'online' && !app.first_viewed_at
+                  const attentionHours = Math.max(1, Number(settings.application_attention_limit_hours) || 24)
+                  const needsAttention = app.status === 'in_review'
+                    && Date.now() - new Date(app.created_at).getTime() > attentionHours * 60 * 60 * 1000
+                  return (
+                  <tr key={app.id} className={`transition-colors hover:bg-slate-50/70 ${isNew ? 'bg-rose-50/30' : ''}`}>
                     <td className="px-4 md:px-6 py-4 whitespace-nowrap">
-                      <div className="text-sm font-medium text-gray-900">
+                      <div className={`text-sm text-gray-900 ${isNew ? 'font-bold' : 'font-medium'}`}>
                         {(app as any).borrowers?.full_name || 'Unknown'}
+                      </div>
+                      <div className="mt-1 flex flex-wrap gap-1.5">
+                        {isNew && <span className="rounded-full bg-rose-100 px-2 py-0.5 text-[10px] font-bold text-rose-700">New</span>}
+                        {needsAttention && <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-semibold text-amber-800">Needs attention</span>}
                       </div>
                     </td>
                     <td className="hidden px-4 py-4 whitespace-nowrap sm:table-cell md:px-6">
@@ -727,6 +773,9 @@ export default function ApplicationsPage() {
                     </td>
                     <td className="px-4 md:px-6 py-4 whitespace-nowrap text-sm text-gray-700">
                       {new Date(`${app.borrowed_date}T12:00:00`).toLocaleDateString()}
+                    </td>
+                    <td className="px-4 md:px-6 py-4 whitespace-nowrap text-sm text-gray-700">
+                      {app.status === 'in_review' ? `Submitted ${waitingTime(app.created_at)} ago` : '—'}
                     </td>
                     <td className="px-4 md:px-6 py-4 whitespace-nowrap hidden sm:table-cell">
                       <div className="text-sm text-gray-900">{app.term_months} months</div>
@@ -768,7 +817,8 @@ export default function ApplicationsPage() {
                       )}
                     </td>
                   </tr>
-                ))}
+                  )
+                })}
               </tbody>
             </table>
           </div>
