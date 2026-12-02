@@ -1,13 +1,25 @@
 'use client'
 
 import { useState, useEffect } from 'react'
+import Decimal from 'decimal.js'
+import { CircleCheck } from 'lucide-react'
 import { createClient } from '@/utils/supabase/client'
 import type { Database } from '@/types/supabase'
 
 type Loan = Database['public']['Tables']['loans']['Row'] & {
-  borrowers: Database['public']['Tables']['borrowers']['Row']
+  borrowers: Pick<Database['public']['Tables']['borrowers']['Row'], 'full_name'> | null
   outstandingBalance: number
 }
+
+type LoanSummary = {
+  totalAmount: number
+  totalCount: number
+  activeCount: number
+  paidCount: number
+  paidPrincipal: number
+}
+
+const SUMMARY_BATCH_SIZE = 500
 
 export default function LoansPage() {
   const [loans, setLoans] = useState<Loan[]>([])
@@ -25,82 +37,140 @@ export default function LoansPage() {
   const [itemsPerPage] = useState(10)
   const [totalCount, setTotalCount] = useState(0)
   const [totalOutstandingBalance, setTotalOutstandingBalance] = useState(0)
-  const supabase = createClient()
+  const [loanSummary, setLoanSummary] = useState<LoanSummary | 'unavailable' | null>(null)
+  const [refreshVersion, setRefreshVersion] = useState(0)
+  const [supabase] = useState(createClient)
 
   useEffect(() => {
-    setCurrentPage(1)
-    fetchLoans()
-  }, [statusFilter])
+    const request = new AbortController()
+
+    async function fetchLoanSummary() {
+      let totalAmount = new Decimal(0)
+      let paidPrincipal = new Decimal(0)
+      let totalCount = 0
+      let activeCount = 0
+      let paidCount = 0
+      let lastLoanId: string | undefined
+
+      while (!request.signal.aborted) {
+        let query = supabase
+          .from('loans')
+          .select('id, principal, status')
+          .order('id', { ascending: true })
+          .limit(SUMMARY_BATCH_SIZE)
+
+        if (lastLoanId) query = query.gt('id', lastLoanId)
+        const { data, error } = await query.abortSignal(request.signal)
+        if (request.signal.aborted) return
+
+        if (error) {
+          console.error('Error fetching loan summary:', error)
+          setLoanSummary('unavailable')
+          return
+        }
+
+        // A configured API row limit may be lower than the requested batch size.
+        if (!data?.length) {
+          setLoanSummary({
+            totalAmount: totalAmount.toNumber(),
+            totalCount,
+            activeCount,
+            paidCount,
+            paidPrincipal: paidPrincipal.toNumber(),
+          })
+          return
+        }
+
+        for (const loan of data) {
+          totalAmount = totalAmount.plus(loan.principal)
+          totalCount++
+          if (loan.status === 'active') activeCount++
+          if (loan.status === 'paid') {
+            paidCount++
+            paidPrincipal = paidPrincipal.plus(loan.principal)
+          }
+        }
+        lastLoanId = data[data.length - 1].id
+      }
+    }
+
+    void fetchLoanSummary()
+    return () => request.abort()
+  }, [supabase, refreshVersion])
 
   useEffect(() => {
-    fetchLoans()
-  }, [currentPage])
+    const request = new AbortController()
 
-  const fetchLoans = async () => {
-    setLoading(true)
-    const { data: outstandingData, error: outstandingError } = await supabase
-      .from('v_outstanding_principal')
-      .select('total')
-      .single()
+    async function fetchLoans() {
+      const from = (currentPage - 1) * itemsPerPage
+      let query = supabase
+        .from('loans')
+        .select('*, borrowers(full_name)', { count: 'exact' })
+        .order('created_at', { ascending: false })
+        .range(from, from + itemsPerPage - 1)
 
-    if (outstandingError) {
-      console.error('Error fetching total outstanding principal:', outstandingError)
-    } else {
-      setTotalOutstandingBalance(Number(outstandingData?.total || 0))
-    }
+      if (statusFilter !== 'all') query = query.eq('status', statusFilter)
 
-    const from = (currentPage - 1) * itemsPerPage
-    const to = from + itemsPerPage - 1
+      const [outstanding, page] = await Promise.all([
+        supabase.from('v_outstanding_principal').select('total').abortSignal(request.signal).single(),
+        query.abortSignal(request.signal),
+      ])
+      if (request.signal.aborted) return
 
-    let query = supabase
-      .from('loans')
-      .select('*, borrowers(full_name)', { count: 'exact' })
-      .order('created_at', { ascending: false })
-      .range(from, to)
+      if (outstanding.error) {
+        console.error('Error fetching total outstanding principal:', outstanding.error)
+      } else {
+        setTotalOutstandingBalance(Number(outstanding.data?.total || 0))
+      }
 
-    if (statusFilter !== 'all') {
-      query = query.eq('status', statusFilter)
-    }
+      if (page.error) {
+        console.error('Error fetching loans:', page.error)
+      } else {
+        const fetchedLoans = page.data || []
+        const loanIds = fetchedLoans.map((loan) => loan.id)
+        const principalPaidByLoan = new Map<string, number>()
 
-    const { data, error, count } = await query
+        if (loanIds.length > 0) {
+          const { data: ledgerEntries, error: ledgerError } = await supabase
+            .from('ledger_entries')
+            .select('loan_id, amount, type')
+            .in('loan_id', loanIds)
+            .abortSignal(request.signal)
+          if (request.signal.aborted) return
 
-    if (error) {
-      console.error('Error fetching loans:', error)
-    } else {
-      const fetchedLoans = data || []
-      const loanIds = fetchedLoans.map((loan) => loan.id)
-      const principalPaidByLoan = new Map<string, number>()
-
-      if (loanIds.length > 0) {
-        const { data: ledgerEntries, error: ledgerError } = await supabase
-          .from('ledger_entries')
-          .select('loan_id, amount, type')
-          .in('loan_id', loanIds)
-
-        if (ledgerError) {
-          console.error('Error fetching loan ledger balances:', ledgerError)
-        } else {
-          for (const entry of ledgerEntries || []) {
-            if (entry.type === 'principal') {
-              principalPaidByLoan.set(
-                entry.loan_id,
-                (principalPaidByLoan.get(entry.loan_id) || 0) + Number(entry.amount),
-              )
+          if (ledgerError) {
+            console.error('Error fetching loan ledger balances:', ledgerError)
+          } else {
+            for (const entry of ledgerEntries || []) {
+              if (entry.type === 'principal') {
+                principalPaidByLoan.set(
+                  entry.loan_id,
+                  (principalPaidByLoan.get(entry.loan_id) || 0) + Number(entry.amount),
+                )
+              }
             }
           }
         }
-      }
 
-      setLoans(fetchedLoans.map((loan) => ({
-        ...loan,
-        outstandingBalance: Math.max(
-          0,
-          Number(loan.principal) - (principalPaidByLoan.get(loan.id) || 0),
-        ),
-      })))
-      setTotalCount(count || 0)
+        setLoans(fetchedLoans.map((loan) => ({
+          ...loan,
+          outstandingBalance: Math.max(
+            0,
+            Number(loan.principal) - (principalPaidByLoan.get(loan.id) || 0),
+          ),
+        })))
+        setTotalCount(page.count || 0)
+      }
+      setLoading(false)
     }
-    setLoading(false)
+
+    void fetchLoans()
+    return () => request.abort()
+  }, [currentPage, itemsPerPage, statusFilter, supabase, refreshVersion])
+
+  const goToPage = (page: number) => {
+    setLoading(true)
+    setCurrentPage(page)
   }
 
   const statusColors: Record<string, string> = {
@@ -139,13 +209,14 @@ export default function LoansPage() {
       alert(`Could not update loan: ${error.message}. Confirm the safe loan actions migration has been applied.`)
     } else {
       setEditingLoan(null)
-      await fetchLoans()
+      setLoading(true)
+      setRefreshVersion(version => version + 1)
     }
     setSavingLoan(false)
   }
 
-  const totalLoanAmount = loans.reduce((total, loan) => total + Number(loan.principal || 0), 0)
-  const activeLoans = loans.filter(loan => loan.status === 'active').length
+  const summary = loanSummary === 'unavailable' ? null : loanSummary
+  const summaryPlaceholder = loanSummary === 'unavailable' ? 'Unavailable' : '...'
   const overdueLoans = loans.filter(loan => loan.status === 'overdue').length
   const formatCurrency = (amount: number) => `\u20B1${amount.toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
 
@@ -159,7 +230,10 @@ export default function LoansPage() {
         <div className="flex space-x-2 w-full sm:w-auto">
           <select
             value={statusFilter}
-            onChange={(e) => setStatusFilter(e.target.value)}
+            onChange={(e) => {
+              setStatusFilter(e.target.value)
+              goToPage(1)
+            }}
             className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm shadow-sm outline-none transition focus:border-indigo-400 focus:ring-4 focus:ring-indigo-100 sm:w-auto"
           >
             <option value="all">All Status</option>
@@ -172,7 +246,7 @@ export default function LoansPage() {
         </div>
       </div>
 
-      <div className="mb-6 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+      <div className="mb-6 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-5">
         <div className="group relative overflow-hidden rounded-2xl border border-slate-200/50 bg-gradient-to-br from-white to-slate-50 p-6 shadow-sm transition-all hover:shadow-md hover:-translate-y-0.5">
           <div className="absolute top-0 right-0 p-4 opacity-10">
             <svg className="h-16 w-16" fill="currentColor" viewBox="0 0 24 24">
@@ -189,10 +263,10 @@ export default function LoansPage() {
               <p className="text-sm font-medium text-slate-500">Total Loan Amount</p>
             </div>
             <p className="mt-3 text-2xl font-bold tracking-tight text-slate-900">
-              {loading ? '...' : formatCurrency(totalLoanAmount)}
+              {summary ? formatCurrency(summary.totalAmount) : summaryPlaceholder}
             </p>
             <p className="mt-1 text-xs text-slate-500">
-              {loans.length} {loans.length === 1 ? 'loan' : 'loans'} total
+              {summary && `${summary.totalCount} ${summary.totalCount === 1 ? 'loan' : 'loans'} total`}
             </p>
           </div>
         </div>
@@ -235,10 +309,37 @@ export default function LoansPage() {
               <p className="text-sm font-medium text-slate-500">Active Loans</p>
             </div>
             <p className="mt-3 text-2xl font-bold tracking-tight text-slate-900">
-              {loading ? '...' : activeLoans}
+              {summary ? summary.activeCount : summaryPlaceholder}
             </p>
             <p className="mt-1 text-xs text-slate-500">
-              {loans.length > 0 ? `${((activeLoans / loans.length) * 100).toFixed(0)}% of total` : 'No loans'}
+              {summary && (summary.totalCount > 0
+                ? `${((summary.activeCount / summary.totalCount) * 100).toFixed(0)}% of total`
+                : 'No loans')}
+            </p>
+          </div>
+        </div>
+
+        <div className="group relative overflow-hidden rounded-2xl border border-blue-200/50 bg-gradient-to-br from-blue-50/50 to-white p-6 shadow-sm transition-all hover:shadow-md hover:-translate-y-0.5">
+          <CircleCheck aria-hidden="true" className="absolute right-4 top-4 h-16 w-16 opacity-10" />
+          <div className="relative">
+            <div className="flex items-center gap-3">
+              <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-blue-500/10">
+                <CircleCheck aria-hidden="true" className="h-5 w-5 text-blue-600" />
+              </div>
+              <p className="text-sm font-medium text-slate-500">Paid Loans</p>
+            </div>
+            <p className="mt-3 text-2xl font-bold tracking-tight text-slate-900">
+              {summary ? summary.paidCount : summaryPlaceholder}
+            </p>
+            {typeof summary?.paidPrincipal === 'number' && (
+              <p className="mt-1 break-words text-sm font-medium text-slate-700">
+                {formatCurrency(summary.paidPrincipal)} total principal
+              </p>
+            )}
+            <p className="mt-1 text-xs text-slate-500">
+              {summary && (summary.totalCount > 0
+                ? `${((summary.paidCount / summary.totalCount) * 100).toFixed(0)}% of total`
+                : 'No loans')}
             </p>
           </div>
         </div>
@@ -394,7 +495,7 @@ export default function LoansPage() {
                   <tr key={loan.id} className="transition-colors hover:bg-slate-50/70">
                     <td className="px-4 md:px-6 py-4 whitespace-nowrap">
                       <div className="text-sm font-medium text-gray-900">
-                        {(loan as any).borrowers?.full_name || 'Unknown'}
+                        {loan.borrowers?.full_name || 'Unknown'}
                       </div>
                     </td>
                     <td className="px-4 md:px-6 py-4 whitespace-nowrap">
@@ -464,7 +565,7 @@ export default function LoansPage() {
             </div>
             <div className="flex items-center space-x-2">
               <button
-                onClick={() => setCurrentPage(prev => Math.max(prev - 1, 1))}
+                onClick={() => goToPage(currentPage - 1)}
                 disabled={currentPage === 1}
                 className="px-3 py-1.5 text-sm font-medium text-gray-700 bg-white border border-gray-300 rounded-md hover:bg-gray-50 disabled:opacity-50 disabled:cursor-not-allowed"
               >
@@ -474,7 +575,7 @@ export default function LoansPage() {
                 Page {currentPage} of {Math.ceil(totalCount / itemsPerPage)}
               </span>
               <button
-                onClick={() => setCurrentPage(prev => Math.min(prev + 1, Math.ceil(totalCount / itemsPerPage)))}
+                onClick={() => goToPage(currentPage + 1)}
                 disabled={currentPage >= Math.ceil(totalCount / itemsPerPage)}
                 className="px-3 py-1.5 text-sm font-medium text-gray-700 bg-white border border-gray-300 rounded-md hover:bg-gray-50 disabled:opacity-50 disabled:cursor-not-allowed"
               >

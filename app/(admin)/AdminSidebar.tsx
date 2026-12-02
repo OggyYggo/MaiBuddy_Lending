@@ -3,6 +3,7 @@
 import { useState } from 'react'
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
+import { ADMIN_SIGN_OUT_EVENT } from '@/lib/admin-session'
 import { useNewApplicationsCount } from './NewApplicationsProvider'
 import {
   Activity,
@@ -118,7 +119,12 @@ export default function AdminSidebar({ profile }: { profile: any }) {
               <p className="truncate text-xs capitalize text-slate-500">{profile.role.replace('_', ' ')}</p>
             </div>
           </div>
-          <form action="/auth/signout" method="post" className="mt-2">
+          <form
+            action="/auth/signout"
+            method="post"
+            onSubmit={() => window.dispatchEvent(new Event(ADMIN_SIGN_OUT_EVENT))}
+            className="mt-2"
+          >
             <button
               type="submit"
               className="w-full rounded-lg px-3 py-2 text-left text-sm font-medium text-slate-500 transition hover:bg-slate-50 hover:text-slate-800"

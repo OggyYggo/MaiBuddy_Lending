@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react'
 import { createClient } from '@/utils/supabase/client'
 import { useRouter } from 'next/navigation'
+import { LAST_ADMIN_ACTIVITY_KEY } from '@/lib/admin-session'
 import { loginSchema, type LoginInput } from '@/lib/validations'
 
 export default function LoginPage() {
@@ -13,11 +14,17 @@ export default function LoginPage() {
   const router = useRouter()
 
   useEffect(() => {
-    const error = new URLSearchParams(window.location.search).get('error')
-    if (error === 'account_not_active') {
+    const url = new URL(window.location.href)
+    const reason = url.searchParams.get('error')
+    if (reason !== 'account_not_active' && reason !== 'session_expired') return
+
+    url.searchParams.delete('error')
+    window.history.replaceState(null, '', url)
+
+    if (reason === 'account_not_active') {
       setError('This account is inactive and has been signed out. Ask an administrator to reactivate it before signing in again.')
-      createClient().auth.signOut({ scope: 'local' })
-    } else if (error === 'session_expired') {
+      void createClient().auth.signOut({ scope: 'local' })
+    } else {
       setError('You were signed out after 15 minutes of inactivity. Please sign in again.')
     }
   }, [])
@@ -44,7 +51,8 @@ export default function LoginPage() {
       if (error) {
         setError(error.message)
       } else {
-        router.push('/dashboard')
+        window.localStorage.setItem(LAST_ADMIN_ACTIVITY_KEY, String(Date.now()))
+        router.replace('/dashboard')
         router.refresh()
       }
     } catch (err) {

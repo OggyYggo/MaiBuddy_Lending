@@ -2,12 +2,13 @@ import { createBrowserClient } from "@supabase/ssr";
 
 const diagnosticFetch: typeof fetch = async (input, init) => {
   const requestUrl = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+  const pathname = new URL(requestUrl).pathname;
+  const isDashboardStatsRequest = pathname.startsWith('/rest/v1/v_');
+  const isBorrowersRequest = pathname.endsWith('/rest/v1/borrowers');
+  const signal = init?.signal === undefined && input instanceof Request ? input.signal : init?.signal;
 
   try {
     const response = await fetch(input, init);
-    const pathname = new URL(requestUrl).pathname;
-    const isDashboardStatsRequest = pathname.startsWith('/rest/v1/v_');
-    const isBorrowersRequest = pathname.endsWith('/rest/v1/borrowers');
     if (!response.ok && (isBorrowersRequest || isDashboardStatsRequest)) {
       const body = await response.clone().text();
       const requestType = isDashboardStatsRequest ? 'dashboard statistics' : 'borrowers';
@@ -17,9 +18,9 @@ const diagnosticFetch: typeof fetch = async (input, init) => {
     }
     return response;
   } catch (error) {
-    const pathname = new URL(requestUrl).pathname;
-    if (pathname.endsWith('/rest/v1/borrowers') || pathname.startsWith('/rest/v1/v_')) {
-      console.error('Supabase network request failed:', { endpoint: pathname, error });
+    const wasCancelled = signal?.aborted && error instanceof DOMException && error.name === 'AbortError';
+    if (!wasCancelled && (isBorrowersRequest || isDashboardStatsRequest)) {
+      console.error(`Supabase network request failed at ${pathname}: ${String(error)}`);
     }
     throw error;
   }
