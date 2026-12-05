@@ -102,7 +102,8 @@ export function LoginForm({ initialReason }: { initialReason: string | null }) {
   return <main className="flex min-h-dvh flex-1 flex-col bg-background">
       <div className="relative overflow-hidden bg-brand-deep px-6 pb-16 pt-7 text-white lg:hidden">
       <Link href="/" className="inline-flex items-center gap-2.5" aria-label={`${clientConfig.name} home`}><span className="flex h-9 w-9 items-center justify-center rounded-xl bg-primary">{clientConfig.logoPath ? <ClientBrandMark size={30}/> : <CircleDollarSign size={23}/>}</span><span className="text-xl font-extrabold">{clientConfig.name}</span></Link>
-      <h1 className="mt-7 text-[32px] font-extrabold leading-tight tracking-tight">Sign in</h1>
+      <h1 className="mt-7 text-[32px] font-extrabold leading-tight tracking-tight">{clientConfig.id === "ben" ? clientConfig.name : "Sign in"}</h1>
+      {clientConfig.id === "ben" && <p className="mt-2 font-semibold">Staff sign-in</p>}
       <p className="mt-2 max-w-[230px] text-base leading-6 text-primary-light">Manage loans, payments and collections.</p>
         <svg aria-hidden="true" viewBox="0 0 104 48" className="pointer-events-none absolute bottom-3 right-4 h-12 w-[104px] opacity-80"><rect x="2" y="25" width="12" height="21" rx="3" fill="var(--brand-deep-2)"/><rect x="21" y="17" width="12" height="29" rx="3" fill="var(--brand-deep-2)"/><rect x="40" y="21" width="12" height="25" rx="3" fill="var(--brand-deep-2)"/><rect x="59" y="10" width="12" height="36" rx="3" fill="var(--brand-deep-2)"/><rect x="78" y="2" width="12" height="44" rx="3" fill="var(--primary)"/></svg>
     </div>
@@ -111,7 +112,9 @@ export function LoginForm({ initialReason }: { initialReason: string | null }) {
     </div>
     <div className="relative z-10 mx-4 -mt-3 flex w-auto flex-col sm:mx-auto sm:w-full sm:max-w-[440px] lg:my-auto lg:mt-0 lg:flex-1 lg:justify-center lg:px-0 lg:py-8">
       <section className="rounded-3xl border border-border bg-white p-6 shadow-[0_12px_32px_rgba(15,23,42,.10)] sm:p-8 lg:rounded-[20px] lg:p-10 lg:shadow-[0_12px_40px_rgba(15,23,42,.08)]">
-        <div className="mb-7 hidden lg:block"><h1 className="text-[32px] font-extrabold tracking-tight text-foreground">Sign in</h1><p className="mt-2 text-base leading-6 text-secondary-foreground">Use the email and password your admin gave you.</p></div>
+        <div className="mb-7 hidden lg:block"><h1 className="text-[32px] font-extrabold tracking-tight text-foreground">{clientConfig.id === "ben" ? clientConfig.name : "Sign in"}</h1>
+          {clientConfig.id === "ben" && <p className="mt-2 font-semibold">Staff sign-in</p>}
+          <p className="mt-2 text-base leading-6 text-secondary-foreground">Use the email and password your admin gave you.</p></div>
         {notice && <div className="mb-5"><AuthAlert kind={alertKind(notice)}>{noticeCopy(notice)}</AuthAlert></div>}
         <form onSubmit={handleSubmit} noValidate className="space-y-5">
           <div>

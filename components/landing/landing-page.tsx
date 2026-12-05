@@ -20,7 +20,12 @@ export function SiteHeader() {
     <div className="mx-auto flex max-w-[1200px] items-center justify-between px-5 py-[18px] sm:px-6">
       <Link href="/" className="flex items-center gap-3" aria-label={`${clientConfig.name} home`}>
         <span className="flex h-[34px] w-[34px] items-center justify-center rounded-xl bg-primary text-white"><ClientBrandMark size={22} /></span>
-        <span className="font-semibold tracking-tight">{clientConfig.shortName}</span>
+        <span className="font-semibold tracking-tight">
+          {clientConfig.id === "ben" ? <>
+            <span className="sm:hidden">{clientConfig.shortName}</span>
+            <span className="hidden sm:inline">{clientConfig.name}</span>
+          </> : clientConfig.shortName}
+        </span>
       </Link>
       <nav aria-label="Main navigation" className="hidden items-center gap-7 text-sm text-blue-100 md:flex">
         <a href="#how" className="landing-nav-link hover:text-white">How it works</a><a href="#schedule" className="landing-nav-link hover:text-white">Schedule</a><a href="#faq" className="landing-nav-link hover:text-white">FAQ</a><Link href="/login" className="landing-nav-link hover:text-white">Log in</Link>

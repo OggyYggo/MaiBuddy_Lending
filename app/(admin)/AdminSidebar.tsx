@@ -69,7 +69,7 @@ export default function AdminSidebar({ profile }: { profile: any }) {
             {clientConfig.name.charAt(0)}
           </div>
           <div>
-            <p className="text-base font-bold tracking-tight text-slate-800">{clientConfig.name.split(/\s+/)[0]}</p>
+            <p className="text-base font-bold tracking-tight text-slate-800">{clientConfig.id === 'ben' ? clientConfig.shortName : clientConfig.name.split(/\s+/)[0]}</p>
             <p className="text-xs font-medium text-slate-400">Lending workspace</p>
           </div>
         </div>

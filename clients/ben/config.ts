@@ -1,7 +1,7 @@
 export const clientConfig = {
   id: "ben",
-  name: "[add business name]",
-  shortName: "[add short name]",
+  name: "RB Lending Management",
+  shortName: "RB Lending",
   tagline: "[add tagline]",
   logoPath: "/clients/ben/logo.svg",
   registrationNo: "[add registration number]",

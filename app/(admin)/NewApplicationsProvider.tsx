@@ -1,7 +1,7 @@
 'use client'
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react'
-import { useRouter } from 'next/navigation'
+import { usePathname, useRouter } from 'next/navigation'
 import { createClient } from '@/utils/supabase/client'
 import { showSweetToast } from '@/lib/sweet-alert'
 import { clientConfig } from '@/lib/client-config'
@@ -22,6 +22,12 @@ export default function NewApplicationsProvider({
 }) {
   const [count, setCount] = useState(initialCount)
   const router = useRouter()
+  const pathname = usePathname()
+  const section = pathname.split('/')[1]
+  const pageTitle = section === 'archive'
+    ? 'Archive History'
+    : section?.split('-').map((word) => word.charAt(0).toUpperCase() + word.slice(1)).join(' ')
+  const title = clientConfig.id === 'ben' && pageTitle ? `${pageTitle} | ${BASE_TITLE}` : BASE_TITLE
   const supabase = useMemo(() => createClient(), [])
 
   const refreshCount = useCallback(async () => {
@@ -30,8 +36,8 @@ export default function NewApplicationsProvider({
   }, [supabase])
 
   useEffect(() => {
-    document.title = count > 0 ? `(${count}) ${BASE_TITLE}` : BASE_TITLE
-  }, [count])
+    document.title = count > 0 ? `(${count}) ${title}` : title
+  }, [count, title])
 
   useEffect(() => {
     const channel = supabase
