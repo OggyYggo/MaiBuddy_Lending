@@ -30,7 +30,7 @@ export function noticeCopy(notice: LoginNotice): string {
     case "locked": return "Too many attempts. Wait a few minutes and try again, or ask an administrator to reset your access."
     case "inactive": return "This account is inactive. Ask an administrator to reactivate it before signing in again."
     case "expired": return "You were signed out after 15 minutes of inactivity. Please sign in again."
-    case "config": return "Login is not configured. Set NEXT_PUBLIC_SUPABASE_URL and NEXT_PUBLIC_SUPABASE_ANON_KEY for this environment, then redeploy."
+    case "config": return "Login is not configured. Set NEXT_PUBLIC_SUPABASE_URL and NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY (or NEXT_PUBLIC_SUPABASE_ANON_KEY) for this environment, then redeploy."
     case "network": return "Could not reach the server. Check your connection and try again."
     case "unknown": return "Something went wrong while signing in. Please try again."
   }
