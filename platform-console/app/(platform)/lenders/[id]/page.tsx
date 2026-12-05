@@ -1,0 +1,2 @@
+import Link from 'next/link';
+export default async function LenderPlaceholder({params}:{params:Promise<{id:string}>}){const {id}=await params;return <div className="main-content"><div className="card" style={{padding:26}}><h1 style={{fontSize:24,margin:'0 0 8px'}}>Lender details</h1><p style={{color:'var(--muted-foreground)'}}>Lender reference: {id}</p><Link href="/lenders">All lenders</Link></div></div>}

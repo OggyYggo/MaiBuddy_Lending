@@ -4,9 +4,10 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState } 
 import { useRouter } from 'next/navigation'
 import { createClient } from '@/utils/supabase/client'
 import { showSweetToast } from '@/lib/sweet-alert'
+import { clientConfig } from '@/lib/client-config'
 
 const NewApplicationsCountContext = createContext(0)
-const BASE_TITLE = 'MaiBuddy Lending'
+const BASE_TITLE = clientConfig.name
 
 export function useNewApplicationsCount() {
   return useContext(NewApplicationsCountContext)

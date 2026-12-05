@@ -3,6 +3,7 @@ import { redirect } from 'next/navigation'
 import AdminSidebar from './AdminSidebar'
 import SessionExpiryGuard from './SessionExpiryGuard'
 import NewApplicationsProvider from './NewApplicationsProvider'
+import { clientConfig } from '@/lib/client-config'
 
 export default async function AdminLayout({
   children,
@@ -43,7 +44,7 @@ export default async function AdminLayout({
         <header className="z-20 mt-14 border-b border-slate-100 bg-white px-5 py-4 md:mt-0 md:px-8">
           <div className="flex min-h-10 items-center justify-between gap-4">
             <div>
-              <p className="text-xs font-medium text-slate-400">MaiBuddy Lending</p>
+              <p className="text-xs font-medium text-slate-400">{clientConfig.name}</p>
               <h2 className="text-sm font-semibold text-slate-700">Admin workspace</h2>
             </div>
             <div className="flex items-center gap-3">

@@ -4,9 +4,11 @@
   "private": true,
   "scripts": {
     "dev": "next dev",
+    "prebuild": "node scripts/check-client.mjs",
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
+    "check:client": "node scripts/check-client.mjs",
     "test": "jest",
     "test:watch": "jest --watch"
   },

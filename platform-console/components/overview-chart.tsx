@@ -1,0 +1,9 @@
+'use client';
+import {Bar,BarChart,CartesianGrid,LabelList,ResponsiveContainer,Tooltip,XAxis,YAxis} from 'recharts';
+export function OverviewChart({data}:{data:{month:string;fee:string;collected:string}[]}){
+ const money=(value:number|string)=>new Intl.NumberFormat('en-PH',{style:'currency',currency:'PHP',maximumFractionDigits:0}).format(Number(value));
+ const shortMoney=(value:number|string)=>Number(value)>=1000?`₱${(Number(value)/1000).toFixed(1).replace(/\.0$/,'')}k`:money(value);
+ const first=data.find(x=>Number(x.fee)>0),last=[...data].reverse().find(x=>Number(x.fee)>0);
+ const label=`Bar chart of monthly fee income${first&&last?`, from ${money(first.fee)} in ${first.month} to ${money(last.fee)} in ${last.month}`:''}`;
+ return <><div role="img" aria-label={label} style={{height:280,width:'100%'}}><ResponsiveContainer><BarChart data={data} margin={{top:22,right:8,left:4,bottom:0}}><CartesianGrid vertical={false} stroke="var(--border)"/><XAxis dataKey="month" tick={{fontSize:11,fill:'var(--secondary-foreground)'}} axisLine={false} tickLine={false}/><YAxis tickFormatter={v=>shortMoney(v)} tick={{fontSize:11,fill:'var(--secondary-foreground)'}} axisLine={false} tickLine={false} width={58}/><Tooltip formatter={(value)=>[money(value as number),'Fee income']}/><Bar dataKey="fee" fill="var(--primary)" radius={[3,3,0,0]} maxBarSize={42}><LabelList dataKey="fee" position="top" formatter={(v)=>Number(v)>0?shortMoney(v as number):''} style={{fontSize:10,fill:'var(--muted-foreground)'}}/></Bar></BarChart></ResponsiveContainer></div><table className="sr-only"><caption>Monthly fee income and collections</caption><thead><tr><th>Month</th><th>Fee</th><th>Collected</th></tr></thead><tbody>{data.map(d=><tr key={d.month}><td>{d.month}</td><td>{money(d.fee)}</td><td>{money(d.collected)}</td></tr>)}</tbody></table></>
+}
