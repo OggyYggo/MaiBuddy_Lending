@@ -8,6 +8,7 @@ import Decimal from 'decimal.js'
 import type { Database } from '@/types/supabase'
 import { Swal, showSweetAlert, showSweetToast } from '@/lib/sweet-alert'
 import { useNewApplicationsCount } from '../NewApplicationsProvider'
+import { clientConfig } from '@/lib/client-config'
 
 type Borrower = Database['public']['Tables']['borrowers']['Row']
 type Application = Database['public']['Tables']['applications']['Row']
@@ -178,7 +179,7 @@ export default function ApplicationsPage() {
   const updateSchedulePreview = (data: typeof formData) => {
     if (data.amount && data.term_months && data.repayment_style) {
       try {
-        const rate = data.custom_rate ? parseFloat(data.custom_rate) : (settings.monthly_rate ? parseFloat(settings.monthly_rate) : 0.05)
+        const rate = data.custom_rate ? parseFloat(data.custom_rate) : (settings.monthly_rate ? parseFloat(settings.monthly_rate) : clientConfig.defaultMonthlyRate)
         const schedule = generateSchedule({
           principal: new Decimal(data.amount),
           rate: new Decimal(rate),
@@ -297,7 +298,7 @@ export default function ApplicationsPage() {
         p_term_months: applicationData.term_months,
         p_purpose: applicationData.purpose,
         p_repayment_style: applicationData.repayment_style,
-        p_monthly_rate: applicationData.custom_rate ?? (settings.monthly_rate ? parseFloat(settings.monthly_rate) : 0.05),
+        p_monthly_rate: applicationData.custom_rate ?? (settings.monthly_rate ? parseFloat(settings.monthly_rate) : clientConfig.defaultMonthlyRate),
         p_custom_rate: applicationData.custom_rate,
         p_rate_override_reason: applicationData.rate_override_reason,
       })
@@ -335,7 +336,7 @@ export default function ApplicationsPage() {
 
     const { data: loanId, error: approvalError } = await supabase.rpc('approve_application_and_create_loan', {
       p_application_id: applicationId,
-      p_monthly_rate: applicationData.custom_rate ?? (settings.monthly_rate ? parseFloat(settings.monthly_rate) : 0.05),
+      p_monthly_rate: applicationData.custom_rate ?? (settings.monthly_rate ? parseFloat(settings.monthly_rate) : clientConfig.defaultMonthlyRate),
     })
     setSaving(false)
     if (approvalError || !loanId) {
@@ -568,7 +569,7 @@ export default function ApplicationsPage() {
                   step="0.0001"
                   min="0"
                   max="1"
-                  placeholder={`Default: ${settings.monthly_rate ? (parseFloat(settings.monthly_rate) * 100).toFixed(2) : '5.00'}%`}
+                  placeholder={`Default: ${settings.monthly_rate ? (parseFloat(settings.monthly_rate) * 100).toFixed(2) : (clientConfig.defaultMonthlyRate * 100).toFixed(2)}%`}
                   value={formData.custom_rate}
                   onChange={(e) => handleFormChange('custom_rate', e.target.value)}
                   className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-indigo-500"

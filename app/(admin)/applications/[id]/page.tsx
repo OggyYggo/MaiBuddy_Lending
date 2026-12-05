@@ -7,6 +7,7 @@ import { generateSchedule } from '@/lib/loan/engine'
 import Decimal from 'decimal.js'
 import type { Database } from '@/types/supabase'
 import { showSweetAlert } from '@/lib/sweet-alert'
+import { clientConfig } from '@/lib/client-config'
 
 type Application = Database['public']['Tables']['applications']['Row'] & {
   borrowers: Database['public']['Tables']['borrowers']['Row']
@@ -76,7 +77,7 @@ export default function ApplicationDetailPage() {
 
   const generateSchedulePreview = (app: Application) => {
     try {
-      const rate = (app as any).custom_rate || 0.05
+      const rate = (app as any).custom_rate || clientConfig.defaultMonthlyRate
       const scheduleData = generateSchedule({
         principal: new Decimal(app.amount),
         rate: new Decimal(rate),
@@ -157,7 +158,7 @@ export default function ApplicationDetailPage() {
           .select('value')
           .eq('key', 'monthly_rate')
           .single()
-        monthlyRate = settings?.value ? parseFloat(settings.value) : 0.05
+        monthlyRate = settings?.value ? parseFloat(settings.value) : clientConfig.defaultMonthlyRate
       }
 
       const { data: loanId, error } = await supabase.rpc('approve_application_and_create_loan', {

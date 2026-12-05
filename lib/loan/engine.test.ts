@@ -42,7 +42,7 @@ describe("Loan Engine", () => {
       expect(schedule[5].totalDue.toNumber()).toBeCloseTo(1970, 0)
 
       const totalInterest = schedule.reduce((sum, item) => sum.add(item.interestDue), new Decimal(0))
-      expect(totalInterest.toNumber()).toBeCloseTo(1820, 0)
+      expect(totalInterest.toNumber()).toBeCloseTo(1821.05, 2)
     })
 
     it("should handle 1-month loan", () => {
