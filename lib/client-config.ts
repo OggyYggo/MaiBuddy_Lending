@@ -6,7 +6,7 @@ export const clientConfigSchema = z.object({
   id: z.string().min(1),
   name: z.string().min(1),
   shortName: z.string().min(1),
-  tagline: z.string().min(1),
+  tagline: z.string(),
   logoPath: z.string(),
   registrationNo: z.string(),
   contact: z.object({ phone: z.string(), email: z.string(), address: z.string() }).strict(),

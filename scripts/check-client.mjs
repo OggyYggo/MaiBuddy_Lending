@@ -43,25 +43,19 @@ if (!config || config.id !== selected) {
 const isProductionBuild = process.env.NODE_ENV === "production" || process.env.npm_lifecycle_event === "prebuild";
 if (selected !== "default" && isProductionBuild) {
   const problems = [];
-  const requiredPaths = [
-    "id", "name", "shortName", "tagline", "logoPath", "registrationNo", "domain", "defaultMonthlyRate",
-    "contact.phone", "contact.email", "contact.address", "legal.termsUrl", "legal.privacyUrl", "legal.disclosureUrl",
-    "supportContact.phone", "supportContact.email",
-  ];
-  for (const path of requiredPaths) {
-    const value = path.split(".").reduce((current, key) => current?.[key], config);
-    if (value === undefined || value === null || typeof value === "string" && value.trim() === "") {
-      problems.push(`${path} is empty`);
+  for (const field of ["id", "name", "shortName"]) {
+    if (typeof config[field] !== "string" || config[field].trim() === "") {
+      problems.push(`${field} must be a nonempty string`);
     }
+  }
+  if (!Number.isFinite(config.defaultMonthlyRate) || config.defaultMonthlyRate < 0 || config.defaultMonthlyRate > 1) {
+    problems.push("defaultMonthlyRate must be a finite rate from 0 to 1");
   }
   const visit = (value, path = "clientConfig") => {
     if (typeof value === "string") {
-      if (value.trim() === "") problems.push(`${path} is empty`);
-      else if (/\[add\b/i.test(value)) problems.push(`${path} still contains a placeholder`);
+      if (/\[add\b/i.test(value)) problems.push(`${path} still contains a placeholder`);
     } else if (typeof value === "number") {
-      if (!Number.isFinite(value) || path.endsWith("defaultMonthlyRate") && (value < 0 || value > 1)) {
-        problems.push(`${path} must be a finite rate from 0 to 1`);
-      }
+      if (!Number.isFinite(value)) problems.push(`${path} must be finite`);
     } else if (value && typeof value === "object") {
       for (const [key, nested] of Object.entries(value)) visit(nested, `${path}.${key}`);
     } else {

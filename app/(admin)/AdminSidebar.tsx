@@ -4,6 +4,7 @@ import { useState } from 'react'
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
 import { clientConfig } from '@/lib/client-config'
+import { ClientBrandMark } from '@/components/brand/client-brand-mark'
 import { ADMIN_SIGN_OUT_EVENT } from '@/lib/admin-session'
 import { useNewApplicationsCount } from './NewApplicationsProvider'
 import {
@@ -66,7 +67,7 @@ export default function AdminSidebar({ profile }: { profile: any }) {
       >
         <div className="flex h-[76px] shrink-0 items-center gap-3 border-b border-slate-100 px-6">
           <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-indigo-600 text-lg font-bold text-white shadow-sm shadow-indigo-200">
-            {clientConfig.name.charAt(0)}
+            {clientConfig.id === 'ben' ? <ClientBrandMark /> : clientConfig.name.charAt(0)}
           </div>
           <div>
             <p className="text-base font-bold tracking-tight text-slate-800">{clientConfig.id === 'ben' ? clientConfig.shortName : clientConfig.name.split(/\s+/)[0]}</p>

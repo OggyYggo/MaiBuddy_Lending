@@ -1,8 +1,6 @@
 import { clientConfig, clientConfigSchema, formatMonthlyRate, getSelectedClientId, loadClientConfig } from "./client-config";
 import { clientConfig as defaultValues } from "../clients/default/config";
 
-import { clientConfig as benValues } from "../clients/ben/config";
-
 describe("client configuration", () => {
   const previousClient = process.env.NEXT_PUBLIC_CLIENT;
   afterEach(() => {
@@ -19,12 +17,13 @@ describe("client configuration", () => {
   it("selects Ben from the environment and loads that client's config", () => {
     process.env.NEXT_PUBLIC_CLIENT = "ben";
     const id = getSelectedClientId();
-    const ben = { ...benValues, defaultMonthlyRate: defaultValues.defaultMonthlyRate };
     expect(id).toBe("ben");
-    expect(loadClientConfig(id, { ben })).toMatchObject({
+    expect(loadClientConfig(id)).toMatchObject({
       id: "ben",
       name: "RB Lending Management",
       shortName: "RB Lending",
+      defaultMonthlyRate: 0.02,
+      logoPath: "",
     });
   });
 
