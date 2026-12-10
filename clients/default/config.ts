@@ -1,8 +1,8 @@
 export const clientConfig = {
   id: "default",
-  name: "MaiBuddy Lending",
-  shortName: "Mai Lending",
-  tagline: "Borrow what you need. Pay interest only on what you still owe.",
+  name: "Cornerstone",
+  shortName: "Cornerstone",
+  tagline: "Solid funding for your next big step.",
   logoPath: "",
   registrationNo: "",
   contact: { phone: "", email: "", address: "" },

@@ -31,10 +31,10 @@ describe("client configuration", () => {
     expect(clientConfigSchema.safeParse({ ...defaultValues, name: "" }).success).toBe(false);
   });
 
-  it("matches the current default brand and rate copy", () => {
-    expect(clientConfig.name).toBe("MaiBuddy Lending");
-    expect(clientConfig.shortName).toBe("Mai Lending");
-    expect(clientConfig.tagline).toBe("Borrow what you need. Pay interest only on what you still owe.");
+  it("matches the current Cornerstone brand and rate copy", () => {
+    expect(clientConfig.name).toBe("Cornerstone");
+    expect(clientConfig.shortName).toBe("Cornerstone");
+    expect(clientConfig.tagline).toBe("Solid funding for your next big step.");
     expect(clientConfig.defaultMonthlyRate).toBe(0.05);
     expect(formatMonthlyRate()).toBe("5%");
   });
